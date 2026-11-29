@@ -678,3 +678,57 @@ def test_download_original_image_file_not_found(tmp_path: Path, monkeypatch: pyt
     get_response = client.get(f"/images/{image_id}/download")
     assert get_response.status_code == 404
     assert get_response.json() == {"detail": "Original image file not found"}
+
+
+def test_list_processed_images(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, test_database: Engine) -> None:
+    originals_dir = tmp_path / "originals"
+    processed_dir = tmp_path / "processed"
+    monkeypatch.setattr(images_module, "STORAGE_DIR", originals_dir)
+    monkeypatch.setattr(images_module, "PROCESSED_DIR", processed_dir)
+    image = Image.new("RGB", (100, 100), color="red")
+    buffer = BytesIO()
+    image.save(buffer, format="PNG")
+
+    post_response = client.post(
+        "/images",
+        files={"file": ("test.png", buffer.getvalue(), "image/png")},
+    )
+    assert post_response.status_code == 201
+    image_id = post_response.json()["id"]
+    stored_file = originals_dir / post_response.json()["stored_filename"]
+    assert stored_file.exists()
+
+    empty_response = client.get(f"/images/{image_id}/processed")
+    assert empty_response.status_code == 200
+    assert empty_response.json() == []
+
+    grayscale_response = client.post(f"/images/{image_id}/grayscale")
+    assert grayscale_response.status_code == 201
+    stored_grayscale_file = processed_dir / grayscale_response.json()["stored_filename"]
+    assert stored_grayscale_file.exists()
+
+    resize_response = client.post(
+        f"/images/{image_id}/resize",
+        json={"width": 50, "height": 50},
+    )
+    assert resize_response.status_code == 201
+    stored_resized_file = processed_dir / resize_response.json()["stored_filename"]
+    assert stored_resized_file.exists()
+
+    list_response = client.get(f"/images/{image_id}/processed")
+    assert list_response.status_code == 200
+    assert len(list_response.json()) == 2
+
+    list_processed_images = list_response.json()
+    returned_ids = {record["id"] for record in list_processed_images}
+    expected_ids = {
+        grayscale_response.json()["id"],
+        resize_response.json()["id"],
+    }
+    assert returned_ids == expected_ids
+
+
+def test_list_processed_images_not_found() -> None:
+    get_response = client.get("/images/00000000-0000-4000-8000-000000000000/processed")
+    assert get_response.status_code == 404
+    assert get_response.json() == {"detail": "Image not found"}

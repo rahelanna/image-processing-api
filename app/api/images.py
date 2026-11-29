@@ -303,3 +303,21 @@ def download_original_image_endpoint(image_id: UUID, db: Session = Depends(get_d
     if not file_path.is_file():
         raise HTTPException(status_code=404, detail="Original image file not found")
     return FileResponse(path=file_path, media_type=f"image/{image.format.lower()}")
+
+
+@images_router.get(
+    "/images/{image_id}/processed",
+    response_model=list[ProcessedImageResponse],
+    status_code=status.HTTP_200_OK
+)
+def list_processed_images(image_id: UUID, db: Session = Depends(get_db)):
+    original_image = db.get(ImageModel, image_id)
+    if original_image is None:
+        raise HTTPException(status_code=404, detail="Image not found")
+
+    statement = select(ProcessedImage).where(
+        ProcessedImage.source_image_id == image_id,
+    )
+    records = db.scalars(statement).all()
+
+    return records
