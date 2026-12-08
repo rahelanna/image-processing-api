@@ -732,3 +732,79 @@ def test_list_processed_images_not_found() -> None:
     get_response = client.get("/images/00000000-0000-4000-8000-000000000000/processed")
     assert get_response.status_code == 404
     assert get_response.json() == {"detail": "Image not found"}
+
+
+def test_process_pipeline(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, test_database: Engine) -> None:
+    originals_dir = tmp_path / "originals"
+    processed_dir = tmp_path / "processed"
+    monkeypatch.setattr(images_module, "STORAGE_DIR", originals_dir)
+    monkeypatch.setattr(images_module, "PROCESSED_DIR", processed_dir)
+    image = Image.new("RGB", (100, 100), color="red")
+    buffer = BytesIO()
+    image.save(buffer, format="PNG")
+
+    post_response = client.post(
+        "/images",
+        files={"file": ("test.png", buffer.getvalue(), "image/png")},
+    )
+    assert post_response.status_code == 201
+    source_image_id = post_response.json()["id"]
+    stored_filename = post_response.json()["stored_filename"]
+    original_file = originals_dir / stored_filename
+    assert original_file.exists()
+
+    process_response = client.post(
+        f"/images/{source_image_id}/process",
+        json={
+            "operations": [
+                {"type": "crop", "left": 10, "top": 5, "width": 40, "height": 30},
+                {"type": "resize", "width": 20, "height": 15},
+                {"type": "grayscale"},
+            ]
+        }
+    )
+
+    assert process_response.status_code == 201
+    process_data = process_response.json()
+    process_file = processed_dir / process_data["stored_filename"]
+    assert process_file.exists()
+    assert process_data["width"] == 20
+    assert process_data["height"] == 15
+    with Image.open(process_file) as process_image:
+        assert process_image.mode == "L"
+        assert process_image.size == (20, 15)
+
+
+def test_process_pipeline_out_of_bounds(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, test_database: Engine) -> None:
+    originals_dir = tmp_path / "originals"
+    processed_dir = tmp_path / "processed"
+    monkeypatch.setattr(images_module, "STORAGE_DIR", originals_dir)
+    monkeypatch.setattr(images_module, "PROCESSED_DIR", processed_dir)
+    image = Image.new("RGB", (100, 100), color="red")
+    buffer = BytesIO()
+    image.save(buffer, format="PNG")
+
+    post_response = client.post(
+        "/images",
+        files={"file": ("test.png", buffer.getvalue(), "image/png")},
+    )
+    assert post_response.status_code == 201
+    source_image_id = post_response.json()["id"]
+    stored_filename = post_response.json()["stored_filename"]
+    original_file = originals_dir / stored_filename
+    assert original_file.exists()
+
+    process_response = client.post(
+        f"/images/{source_image_id}/process",
+        json={
+            "operations": [
+                {"type": "resize", "width": 20, "height": 20},
+                {"type": "crop", "left": 10, "top": 0, "width": 15, "height": 10},
+            ]
+        }
+    )
+    assert process_response.status_code == 422
+    assert process_response.json() == {"detail": "Crop area exceeds image boundaries"}
+    assert original_file.exists()
+    assert not any(processed_dir.iterdir())
+

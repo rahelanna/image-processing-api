@@ -13,9 +13,11 @@ from sqlalchemy import select
 
 from app.image_processing.metadata import extract_metadata
 from app.database import get_db
+from app.image_processing.pipeline import process_pipeline
 from app.models.image import Image as ImageModel
 from app.schemas.crop import CropRequest
 from app.schemas.image import ImageResponse, ProcessedImageResponse
+from app.schemas.process import ProcessRequest
 from app.schemas.resize import ResizeRequest
 from app.image_processing.resize import resize_image
 from app.models.processed_image import ProcessedImage
@@ -321,3 +323,22 @@ def list_processed_images(image_id: UUID, db: Session = Depends(get_db)):
     records = db.scalars(statement).all()
 
     return records
+
+
+@images_router.post(
+    "/images/{image_id}/process",
+    response_model=ProcessedImageResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def process_image_endpoint(image_id: UUID, request: ProcessRequest, db: Session = Depends(get_db)):
+    return process_image(
+        image_id,
+        db,
+        STORAGE_DIR,
+        PROCESSED_DIR,
+        operation=lambda source, output: process_pipeline(
+            source,
+            output,
+            request.operations,
+        ),
+    )
