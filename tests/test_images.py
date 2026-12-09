@@ -316,11 +316,24 @@ def test_delete_image_without_processed_images(
     assert get_response.status_code == 404
     assert delete_response.content == b""
 
+@pytest.mark.parametrize(
+    "endpoint, expected_detail",
+    [
+        (
+            "/images/00000000-0000-4000-8000-000000000000",
+            "Image not found",
+        ),
+        (
+            "/images/processed/00000000-0000-4000-8000-000000000000",
+            "Processed image not found",
+        ),
+    ],
+)
+def test_delete_image_not_found(endpoint: str, expected_detail: str) -> None:
+    response = client.delete(endpoint)
 
-def test_delete_image_not_found() -> None:
-    response = client.delete("/images/00000000-0000-4000-8000-000000000000")
     assert response.status_code == 404
-    assert response.json() == {"detail": "Image not found"}
+    assert response.json() == {"detail": expected_detail}
 
 
 def test_delete_image_database_failure(
@@ -808,3 +821,116 @@ def test_process_pipeline_out_of_bounds(tmp_path: Path, monkeypatch: pytest.Monk
     assert original_file.exists()
     assert not any(processed_dir.iterdir())
 
+@pytest.mark.parametrize(
+    "operations",
+[
+    [],
+    [{"type": "blur"}],
+    [{"type": "resize", "width": 100}]
+])
+def test_process_pipeline_invalid_operations(operations: list[dict]) -> None:
+    response = client.post(
+        "/images/00000000-0000-4000-8000-000000000000/process",
+        json={"operations": operations},
+    )
+
+    assert response.status_code == 422
+
+
+def test_delete_processed_image(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, test_database: Engine) -> None:
+    originals_dir = tmp_path / "originals"
+    processed_dir = tmp_path / "processed"
+    monkeypatch.setattr(images_module, "STORAGE_DIR", originals_dir)
+    monkeypatch.setattr(images_module, "PROCESSED_DIR", processed_dir)
+
+    image = Image.new("RGB", (100, 100), color="red")
+    buffer = BytesIO()
+    image.save(buffer, format="PNG")
+    post_response = client.post(
+        "/images",
+        files={"file": ("test.png", buffer.getvalue(), "image/png")},
+    )
+
+    assert post_response.status_code == 201
+    image_data = post_response.json()
+    image_id = image_data["id"]
+    stored_file = originals_dir / image_data["stored_filename"]
+    assert stored_file.exists()
+
+    grayscale_response = client.post(
+        f"/images/{image_id}/grayscale")
+
+    assert grayscale_response.status_code == 201
+    grayscale_file = processed_dir / grayscale_response.json()["stored_filename"]
+    grayscale_id = grayscale_response.json()["id"]
+    assert grayscale_file.exists()
+
+    resize_response = client.post(
+        f"/images/{image_id}/resize",
+        json={"width": 50, "height": 50},
+    )
+    assert resize_response.status_code == 201
+    resized_id = resize_response.json()["id"]
+    resized_file = processed_dir / resize_response.json()["stored_filename"]
+    assert resized_file.exists()
+
+    delete_response = client.delete(f"/images/processed/{grayscale_id}")
+    assert delete_response.status_code == 204
+    assert not grayscale_file.exists()
+    assert resized_file.exists()
+    assert stored_file.exists()
+
+    list_response = client.get(f"/images/{image_id}/processed")
+    assert list_response.status_code == 200
+    assert len(list_response.json()) == 1
+    assert list_response.json()[0]["id"] == resized_id
+
+
+def test_delete_processed_image_database_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    originals_dir = tmp_path / "originals"
+    processed_dir = tmp_path / "processed"
+    monkeypatch.setattr(images_module, "STORAGE_DIR", originals_dir)
+    monkeypatch.setattr(images_module, "PROCESSED_DIR", processed_dir)
+
+    image = Image.new("RGB", (100, 100), color="red")
+    buffer = BytesIO()
+    image.save(buffer, format="PNG")
+    post_response = client.post(
+        "/images",
+        files={"file": ("test.png", buffer.getvalue(), "image/png")},
+    )
+
+    assert post_response.status_code == 201
+    image_data = post_response.json()
+    image_id = image_data["id"]
+    stored_file = originals_dir / image_data["stored_filename"]
+    assert stored_file.exists()
+
+    grayscale_response = client.post(
+        f"/images/{image_id}/grayscale")
+
+    assert grayscale_response.status_code == 201
+    grayscale_file = processed_dir / grayscale_response.json()["stored_filename"]
+    grayscale_id = grayscale_response.json()["id"]
+    assert grayscale_file.exists()
+
+    def failing_commit(self: Session) -> None:
+        raise SQLAlchemyError("Simulated database failure")
+
+    monkeypatch.setattr(Session, "commit", failing_commit)
+    delete_response = client.delete(f"/images/processed/{grayscale_id}")
+    assert delete_response.status_code == 500
+    assert delete_response.json() == {"detail": "Failed to delete processed image"}
+    assert stored_file.exists()
+    assert grayscale_file.exists()
+
+    temporary_file = grayscale_file.with_name(
+        grayscale_file.name + ".deleting"
+    )
+
+    assert not temporary_file.exists()
+
+    get_response = client.get(f"/images/{image_id}/processed")
+    assert get_response.status_code == 200
+    assert len(get_response.json()) == 1
+    assert get_response.json()[0]["id"] == grayscale_id

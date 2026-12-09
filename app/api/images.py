@@ -342,3 +342,37 @@ def process_image_endpoint(image_id: UUID, request: ProcessRequest, db: Session 
             request.operations,
         ),
     )
+
+
+@images_router.delete(
+    "/images/processed/{processed_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def delete_processed_image_endpoint(processed_id: UUID, db: Session = Depends(get_db)):
+    image = db.get(ProcessedImage, processed_id)
+    if image is None:
+        raise HTTPException(status_code=404, detail="Processed image not found")
+
+    storage_path = PROCESSED_DIR / image.stored_filename
+    temporary_path = storage_path.with_name(storage_path.name + ".deleting")
+
+    if storage_path.exists():
+        try:
+            storage_path.rename(temporary_path)
+        except OSError as exc:
+            logger.exception("Failed to prepare processed image for deletion: %s", storage_path)
+            raise HTTPException(status_code=500, detail="Failed to prepare processed image for deletion") from exc
+    try:
+        db.delete(image)
+        db.commit()
+    except SQLAlchemyError as exc:
+        logger.exception("Failed to delete processed image record")
+        db.rollback()
+        if temporary_path.exists():
+            try:
+                temporary_path.rename(storage_path)
+            except OSError:
+                logger.exception("Failed to restore image file: %s", storage_path)
+        raise HTTPException(status_code=500, detail="Failed to delete processed image") from exc
+
+    cleanup_file(temporary_path)
