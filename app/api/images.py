@@ -222,7 +222,14 @@ def resize_image_endpoint(image_id: UUID, request: ResizeRequest, db: Session = 
             output,
             request.width,
             request.height,
-        )
+        ),
+        operations=[
+            {
+                "type": "resize",
+                "width": request.width,
+                "height": request.height,
+            },
+        ],
     )
 
 
@@ -239,7 +246,13 @@ def rotate_image_endpoint(image_id: UUID, request: RotateRequest, db: Session = 
             source,
             output,
             request.angle,
-        )
+        ),
+        operations=[
+            {
+                "type": "rotate",
+                "angle": request.angle,
+            }
+        ],
     )
 
 
@@ -254,6 +267,7 @@ def grayscale_image_endpoint(image_id: UUID, db: Session = Depends(get_db)):
         STORAGE_DIR,
         PROCESSED_DIR,
         grayscale_image,
+        operations=[{"type": "grayscale"}],
     )
 
 
@@ -274,7 +288,16 @@ def crop_image_endpoint(image_id: UUID, request: CropRequest, db: Session = Depe
             request.left,
             request.width,
             request.height,
-        )
+        ),
+        operations=[
+            {
+                "type": "crop",
+                "top": request.top,
+                "left": request.left,
+                "width": request.width,
+                "height": request.height,
+            }
+        ],
     )
 
 
@@ -330,7 +353,11 @@ def list_processed_images(image_id: UUID, db: Session = Depends(get_db)):
     response_model=ProcessedImageResponse,
     status_code=status.HTTP_201_CREATED,
 )
-def process_image_endpoint(image_id: UUID, request: ProcessRequest, db: Session = Depends(get_db)):
+def process_image_endpoint(
+    image_id: UUID,
+    request: ProcessRequest,
+    db: Session = Depends(get_db),
+):
     return process_image(
         image_id,
         db,
@@ -341,6 +368,10 @@ def process_image_endpoint(image_id: UUID, request: ProcessRequest, db: Session 
             output,
             request.operations,
         ),
+        operations=[
+            operation.model_dump()
+            for operation in request.operations
+        ],
     )
 
 

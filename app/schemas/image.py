@@ -2,6 +2,7 @@ from datetime import datetime
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
+from typing import Any
 
 
 class ImageResponse(BaseModel):
@@ -29,3 +30,4 @@ class ProcessedImageResponse(BaseModel):
     format: str
     file_size: int
     created_at: datetime
+    operations: list[dict[str, Any]]

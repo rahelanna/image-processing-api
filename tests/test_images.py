@@ -409,6 +409,18 @@ def test_process_image(
     processed_data = processed_response.json()
     processed_image_id = processed_data["id"]
 
+    processed_data = processed_response.json()
+    processed_image_id = processed_data["id"]
+
+    expected_operations = [
+        {
+            "type": operation,
+            **(payload or {}),
+        }
+    ]
+
+    assert processed_data["operations"] == expected_operations
+
     processed_file = processed_dir / processed_data["stored_filename"]
 
     assert processed_file.exists()
@@ -781,6 +793,25 @@ def test_process_pipeline(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, test_
     process_data = process_response.json()
     process_file = processed_dir / process_data["stored_filename"]
     assert process_file.exists()
+
+    assert process_data["operations"] == [
+        {
+            "type": "crop",
+            "left": 10,
+            "top": 5,
+            "width": 40,
+            "height": 30,
+        },
+        {
+            "type": "resize",
+            "width": 20,
+            "height": 15,
+        },
+        {
+            "type": "grayscale",
+        },
+    ]
+
     assert process_data["width"] == 20
     assert process_data["height"] == 15
     with Image.open(process_file) as process_image:

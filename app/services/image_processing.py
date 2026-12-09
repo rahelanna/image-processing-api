@@ -20,7 +20,7 @@ def cleanup_file(file_path: Path) -> None:
         logger.exception("Failed to delete file: %s", file_path)
 
 
-def process_image(image_id: UUID, db: Session, storage_dir: Path, processed_dir: Path, operation: Callable[[Path, Path], tuple[int, int]]) -> ProcessedImage:
+def process_image(image_id: UUID, db: Session, storage_dir: Path, processed_dir: Path, operation: Callable[[Path, Path], tuple[int, int]], operations: list[dict],) -> ProcessedImage:
     image = db.get(ImageModel, image_id)
     if image is None:
         raise HTTPException(status_code=404, detail="Image not found")
@@ -50,6 +50,7 @@ def process_image(image_id: UUID, db: Session, storage_dir: Path, processed_dir:
         height=height,
         format=image.format,
         file_size=processed_file_size,
+        operations=operations,
     )
 
     try:
