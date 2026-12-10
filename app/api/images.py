@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 from urllib import request
 from uuid import uuid4, UUID
@@ -31,8 +32,10 @@ images_router = APIRouter()
 logger = logging.getLogger(__name__)
 
 MAX_FILE_SIZE = 25 * 1024 * 1024
-STORAGE_DIR = Path("storage/originals")
-PROCESSED_DIR = Path("storage/processed")
+STORAGE_ROOT = Path(os.getenv("STORAGE_ROOT", "storage")).resolve()
+
+STORAGE_DIR = STORAGE_ROOT / "originals"
+PROCESSED_DIR = STORAGE_ROOT / "processed"
 
 
 allowed_formats = {
